@@ -19,9 +19,20 @@ mkdir -p "$work/src"
 cp "$root"/deps/SDL/android-project/app/src/main/java/org/libsdl/app/*.java "$work/src/"
 sed -i.orig 's|new Thread(new SDLMain(), "SDLThread")|new Thread(null, new SDLMain(), "SDLThread", 64L * 1024 * 1024)|' "$work/src/SDLActivity.java"
 grep -q '64L \* 1024 \* 1024' "$work/src/SDLActivity.java"
+# Do not hide javac failures: the previous grep pipeline swallowed compiler errors
+# and allowed d8/cp to fail later with a misleading missing classes.dex message.
 javac --release 11 -nowarn -classpath "$jar" -d "$work/classes" \
-    "$work"/src/*.java "$here"/java/org/hyprism/game/*.java 2>&1 | grep -v '^Note:' || true
+    "$work"/src/*.java "$here"/java/org/hyprism/game/*.java
+find "$work/classes" -name '*.class' -print -quit | grep -q . || {
+    echo "error: Java compilation produced no class files" >&2
+    exit 1
+}
 "$tools/d8" --release --lib "$jar" --min-api 30 --output "$work/dex" $(find "$work/classes" -name '*.class')
+test -s "$work/dex/classes.dex" || {
+    echo "error: d8 did not produce classes.dex" >&2
+    exit 1
+}
+
 # Target SDK 28: newer targets forbid executing files from the app's data
 # directory, and the client starts the local world server as a Java process.
 # assets/java is the world server launcher; HytaleActivity copies it to files/java.
