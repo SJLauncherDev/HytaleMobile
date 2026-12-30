@@ -94,6 +94,10 @@ public class HttpFileDownloader : IFileDownloader
                     try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
                     throw new IOException("Server returned an invalid byte range for a resumed download.");
                 }
+                else if (!canResume && response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    throw new IOException("Server returned an unexpected partial response for a fresh download.");
+                }
                 else if (!response.IsSuccessStatusCode)
                 {
                     Logger.Error("Download", $"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}. URL and response body omitted.");
