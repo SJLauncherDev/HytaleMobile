@@ -233,7 +233,8 @@ public class HytaleActivity extends SDLActivity {
 
     /** Reads NAME=value from the same env.txt the native loader reads, or null when it is absent. */
     private String envValue(String name) {
-        File file = new File(getExternalFilesDir(null), "env.txt");
+        File directory = getExternalFilesDir(null);
+        File file = new File(directory != null ? directory : getFilesDir(), "env.txt");
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             String line;
             while ((line = reader.readLine()) != null)
