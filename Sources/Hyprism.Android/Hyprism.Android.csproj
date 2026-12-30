@@ -36,7 +36,16 @@ SPDX-License-Identifier: GPL-3.0-only
     <DesktopSources>../Hyprism.Desktop/</DesktopSources>
     <!-- The game half, from Hyprism.MachOLoader/android/build-bundle.sh -->
     <GameBundle>../Hyprism.MachOLoader/out/bundle/</GameBundle>
-    <!-- Signed like the game host APK was, so this installs over it and keeps the game files -->
+    <!-- Release APKs must use an externally supplied private keystore. Never store signing
+         credentials or a release keystore in the repository. -->
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>$(ANDROID_KEYSTORE_PATH)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>$(ANDROID_KEY_ALIAS)</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass>$(ANDROID_KEY_PASSWORD)</AndroidSigningKeyPass>
+    <AndroidSigningStorePass>$(ANDROID_KEYSTORE_PASSWORD)</AndroidSigningStorePass>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,6 +58,14 @@ SPDX-License-Identifier: GPL-3.0-only
        game's process must stay free of it (see Java/org/hyprism/game/HyprismApplication.java). -->
   <Target Name="KeepDotnetOutOfGameProcess" AfterTargets="_ManifestMerger">
     <Exec Command="perl -ni -e 'print unless /mono\.MonoRuntimeProvider_/' &quot;$(IntermediateOutputPath)android/AndroidManifest.xml&quot;" />
+  </Target>
+  <Target Name="CheckReleaseSigning" BeforeTargets="SignAndroidPackage" Condition="'$(Configuration)' == 'Release'">
+    <Error Condition="'$(ANDROID_KEYSTORE_PATH)' == ''"
+           Text="Release APK signing is not configured. Set ANDROID_KEYSTORE_PATH, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, and ANDROID_KEYSTORE_PASSWORD in the secure build environment." />
+    <Error Condition="'$(ANDROID_KEY_ALIAS)' == '' or '$(ANDROID_KEY_PASSWORD)' == '' or '$(ANDROID_KEYSTORE_PASSWORD)' == ''"
+           Text="Release APK signing credentials are incomplete. Supply all signing values through the secure build environment." />
+    <Error Condition="!Exists('$(ANDROID_KEYSTORE_PATH)')"
+           Text="The configured release keystore file does not exist." />
   </Target>
   <Target Name="CheckGameBundle" BeforeTargets="Build">
     <Error Condition="!Exists('$(GameBundle)classes.jar')"
