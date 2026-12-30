@@ -206,7 +206,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         }
         catch (Exception ex)
         {
-            Logger.Error("HytaleAuth", $"Login failed: {ex.Message}");
+            Logger.Error("HytaleAuth", $"Login failed ({ex.GetType().Name}); sensitive exception details omitted.");
             return null;
         }
         finally
@@ -349,7 +349,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         }
         catch (Exception ex)
         {
-            Logger.Warning("HytaleAuth", $"Error creating fresh game session: {ex.Message}");
+            Logger.Warning("HytaleAuth", $"Game session renewal failed ({ex.GetType().Name}); sensitive exception details omitted.");
             // Cached game tokens may remain valid when renewal fails
         }
 
@@ -435,7 +435,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         catch (ObjectDisposedException) { }
         catch (Exception ex)
         {
-            Logger.Warning("HytaleAuth", $"Callback listener error: {ex.Message}");
+            Logger.Warning("HytaleAuth", $"OAuth callback listener failed ({ex.GetType().Name}); request details omitted.");
             _authCodeTcs?.TrySetException(ex);
         }
     }
@@ -561,7 +561,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         catch (HytaleAuthException) { throw; }
         catch (Exception ex)
         {
-            Logger.Error("HytaleAuth", $"Profile fetch exception: {ex.Message}");
+            Logger.Error("HytaleAuth", $"Profile fetch failed ({ex.GetType().Name}); sensitive exception details omitted.");
             throw new HytaleAuthException("profile_fetch_error", ex.Message);
         }
     }
@@ -591,7 +591,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         }
         catch (Exception ex)
         {
-            Logger.Warning("HytaleAuth", $"Game session creation exception: {ex.Message}");
+            Logger.Warning("HytaleAuth", $"Game session creation failed ({ex.GetType().Name}); sensitive exception details omitted.");
             return null;
         }
     }
@@ -813,7 +813,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
             }
             catch (Exception ex)
             {
-                Logger.Warning("HytaleAuth", $"Failed to load session for profile '{profile.Name}': {ex.Message}");
+                Logger.Warning("HytaleAuth", $"Failed to load session for profile '{profile.Name}' ({ex.GetType().Name}); details omitted.");
             }
             finally
             {
@@ -872,7 +872,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         }
         catch (Exception ex)
         {
-            Logger.Error("HytaleAuth", $"Token refresh exception: {ex.Message}");
+            Logger.Error("HytaleAuth", $"Token refresh failed ({ex.GetType().Name}); sensitive exception details omitted.");
             return RefreshOutcome.Failed;
         }
     }
@@ -925,7 +925,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
         }
         catch (Exception ex)
         {
-            Logger.Error("HytaleAuth", $"Failed to save session to profile: {ex.Message}");
+            Logger.Error("HytaleAuth", $"Failed to save session to profile ({ex.GetType().Name}); sensitive details omitted.");
             return false;
         }
     }
