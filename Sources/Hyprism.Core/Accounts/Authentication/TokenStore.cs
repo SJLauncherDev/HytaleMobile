@@ -51,12 +51,15 @@ internal static class TokenStore
         if (!File.Exists(filePath)) return null;
         try
         {
+            // Android/Linux/macOS: restrict an existing session file before reading it.
+            // Android's app sandbox is the primary boundary; 0600 adds defense in depth.
+            SetPrivateFilePermissions(filePath);
             var json = File.ReadAllText(filePath);
             return JsonSerializer.Deserialize<HytaleAuthSession>(json, JsonDefaults.CaseInsensitive);
         }
         catch (Exception ex)
         {
-            Logger.Warning("TokenStore", $"Failed to load session from '{filePath}': {ex.Message}");
+            Logger.Warning("TokenStore", $"Failed to load session: {ex.GetType().Name}; file path and contents omitted.");
             return null;
         }
     }
@@ -72,7 +75,7 @@ internal static class TokenStore
         }
         catch (Exception ex)
         {
-            Logger.Warning("TokenStore", $"Failed to save session to '{filePath}': {ex.Message}");
+            Logger.Warning("TokenStore", $"Failed to save session: {ex.GetType().Name}; file path and contents omitted.");
         }
     }
 
@@ -83,16 +86,64 @@ internal static class TokenStore
     /// <exception cref="IOException">The file could not be written.</exception>
     public static void Write(string filePath, HytaleAuthSession session)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentNullException.ThrowIfNull(session);
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath))
+            ?? throw new IOException("Session directory could not be resolved.");
+        Directory.CreateDirectory(directory);
+        SetPrivateDirectoryPermissions(directory);
+
         var json = JsonSerializer.Serialize(session, JsonDefaults.Indented);
         var tempPath = filePath + ".tmp";
-        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var writer = new StreamWriter(stream))
+        try
         {
-            writer.Write(json);
-            writer.Flush();
-            stream.Flush(flushToDisk: true);
+            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                SetPrivateFilePermissions(tempPath);
+                using var writer = new StreamWriter(stream);
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, filePath, overwrite: true);
+            SetPrivateFilePermissions(filePath);
         }
-        File.Move(tempPath, filePath, overwrite: true);
+        finally
+        {
+            // A failed write must not leave a second plaintext session copy behind.
+            try
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
+            catch { /* Best-effort cleanup; preserve the original write exception. */ }
+        }
+    }
+
+    /// <summary>
+    /// Applies owner-only Unix permissions to session storage. Windows uses its normal
+    /// per-user application-data ACLs; Android additionally provides an app-private sandbox.
+    /// </summary>
+    private static void SetPrivateDirectoryPermissions(string directory)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.SetUnixFileMode(directory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        catch (PlatformNotSupportedException) { }
+    }
+
+    private static void SetPrivateFilePermissions(string filePath)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        try
+        {
+            File.SetUnixFileMode(filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (PlatformNotSupportedException) { }
     }
 
     /// <summary>
@@ -107,7 +158,7 @@ internal static class TokenStore
         }
         catch (Exception ex)
         {
-            Logger.Warning("TokenStore", $"Failed to delete session file '{filePath}': {ex.Message}");
+            Logger.Warning("TokenStore", $"Failed to delete session file: {ex.GetType().Name}; path omitted.");
         }
     }
 }
