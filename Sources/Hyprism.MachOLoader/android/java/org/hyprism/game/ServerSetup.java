@@ -540,8 +540,8 @@ final class ServerSetup {
     }
 
     private static boolean isSafeRuntimeEntry(String name) {
-        if (name == null || name.isEmpty() || name.startsWith("/") || name.indexOf('\\\\') >= 0
-                || name.indexOf('\\0') >= 0)
+        if (name == null || name.isEmpty() || name.startsWith("/") || name.indexOf('\\') >= 0
+                || name.indexOf((char) 0) >= 0)
             return false;
         String path = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
         if (path.isEmpty())
