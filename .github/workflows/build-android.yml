@@ -37,7 +37,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
 
       - name: Setup Android SDK and NDK
         uses: android-actions/setup-android@v3
@@ -85,7 +85,7 @@ jobs:
 
       - name: Restore and publish Android APK
         run: |
-          dotnet restore Sources/Hyprism.Android/Hyprism.Android.csproj -p:TargetFramework=net10.0-android
+          dotnet restore Sources/Hyprism.Android/Hyprism.Android.csproj -p:TargetFramework=net10.0-android -r android-arm64
           dotnet publish Sources/Hyprism.Android/Hyprism.Android.csproj \
             --configuration Debug \
             --framework net10.0-android \
