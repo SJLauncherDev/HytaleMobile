@@ -74,6 +74,24 @@ jobs:
           sudo apt-get install -y cmake ninja-build git zip unzip curl python3 binutils
           dotnet workload install android
 
+      # Reuse pinned native sources and incremental CMake/Rust build outputs.
+      # The cache key changes whenever build scripts or native patches change.
+      - name: Cache Android native pre-build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            Sources/Hyprism.MachOLoader/deps
+            Sources/Hyprism.MachOLoader/build
+            Sources/Hyprism.MachOLoader/out
+            Sources/Hyprism.MachOLoader/server/deps
+            Sources/Hyprism.MachOLoader/server/build
+            Sources/Hyprism.MachOLoader/server/out
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: android-arm64-native-v1-${{ runner.os }}-ndk-${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('Sources/Hyprism.MachOLoader/deps.sh', 'Sources/Hyprism.MachOLoader/build.sh', 'Sources/Hyprism.MachOLoader/server/build-natives.sh', 'Sources/Hyprism.MachOLoader/server/fetch-jdk.sh', 'Sources/Hyprism.MachOLoader/patches/**') }}
+          restore-keys: |
+            android-arm64-native-v1-${{ runner.os }}-ndk-${{ env.ANDROID_NDK_VERSION }}-
+
       - name: Build SDL, MobileGlues and OpenAL
         working-directory: Sources/Hyprism.MachOLoader
         run: ./deps.sh
