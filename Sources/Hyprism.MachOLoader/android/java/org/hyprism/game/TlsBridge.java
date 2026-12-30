@@ -220,7 +220,21 @@ final class TlsBridge {
      * root, or certs when validation fails; status[0] receives the verdict.
      */
     static byte[][] verify(byte[][] certs, byte[][] anchors, int[] status) {
+        if (status == null || status.length == 0)
+            return certs;
+        status[0] = UNTRUSTED;
+        if (certs == null || certs.length == 0 || certs.length > 32
+                || (anchors != null && anchors.length > 128))
+            return certs;
         try {
+            // Reject oversized certificate blobs before parsing untrusted network data.
+            for (byte[] der : certs)
+                if (der == null || der.length < 2 || der.length > (1 << 20))
+                    return certs;
+            if (anchors != null)
+                for (byte[] der : anchors)
+                    if (der == null || der.length < 2 || der.length > (1 << 20))
+                        return certs;
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             X509Certificate[] chain = new X509Certificate[certs.length];
             for (int i = 0; i < certs.length; i++)
