@@ -51,6 +51,9 @@ final class ServerSetup {
     }
 
     private static final String TAG = "HytaleSetup";
+    private static final int MAX_RUNTIME_ENTRIES = 100_000;
+    private static final long MAX_RUNTIME_ENTRY_BYTES = 512L * 1024 * 1024;
+    private static final long MAX_RUNTIME_TOTAL_BYTES = 1024L * 1024 * 1024;
 
     private final Context context;
     private final Progress progress;
@@ -111,22 +114,39 @@ final class ServerSetup {
         deleteTree(new File(files, "natives"));
         deleteTree(new File(files, "jar-natives"));
         int count = 0;
+        int entries = 0;
+        long totalBytes = 0;
+        Set<String> seen = new HashSet<>();
+        String filesRoot = files.getCanonicalPath() + File.separator;
         try (ZipInputStream zip = new ZipInputStream(context.getAssets().open("runtime.zip"))) {
             byte[] buffer = new byte[1 << 16];
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                File out = new File(files, entry.getName());
-                if (!out.getCanonicalPath().startsWith(files.getCanonicalPath() + File.separator))
-                    throw new IOException("bad runtime entry " + entry.getName());
+                if (++entries > MAX_RUNTIME_ENTRIES)
+                    throw new IOException("runtime archive contains too many entries");
+                String name = entry.getName();
+                if (!isSafeRuntimeEntry(name) || !seen.add(name))
+                    throw new IOException("runtime archive contains an unsafe or duplicate entry");
+                if (entry.getSize() > MAX_RUNTIME_ENTRY_BYTES)
+                    throw new IOException("runtime archive entry exceeds size limit");
+                File out = new File(files, name);
+                if (!out.getCanonicalPath().startsWith(filesRoot))
+                    throw new IOException("runtime archive entry escapes app storage");
                 if (entry.isDirectory()) {
-                    out.mkdirs();
+                    if (!out.isDirectory() && !out.mkdirs())
+                        throw new IOException("could not create runtime directory");
                     continue;
                 }
-                out.getParentFile().mkdirs();
+                File parent = out.getParentFile();
+                if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+                    throw new IOException("could not create runtime directory");
                 try (OutputStream os = new FileOutputStream(out)) {
-                    for (int n; (n = zip.read(buffer)) > 0; )
+                    for (int n; (n = zip.read(buffer)) > 0; ) {
+                        if (n > MAX_RUNTIME_ENTRY_BYTES - totalBytes || totalBytes + n > MAX_RUNTIME_TOTAL_BYTES)
+                            throw new IOException("runtime archive exceeds extraction size limit");
                         os.write(buffer, 0, n);
+                        totalBytes += n;
+                    }
                 }
-                String name = entry.getName();
                 if (name.startsWith("jdk/bin/") || name.equals("jdk/lib/jspawnhelper") || name.equals("jdk/lib/jexec"))
                     out.setExecutable(true, true);
                 if (++count % 200 == 0)
@@ -415,6 +435,19 @@ final class ServerSetup {
     private static void writeText(File file, String text) throws IOException {
         file.getParentFile().mkdirs();
         Files.write(file.toPath(), (text.endsWith("\n") ? text : text + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static boolean isSafeRuntimeEntry(String name) {
+        if (name == null || name.isEmpty() || name.startsWith("/") || name.indexOf('\\\\') >= 0
+                || name.indexOf('\\0') >= 0)
+            return false;
+        String path = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+        if (path.isEmpty())
+            return false;
+        for (String part : path.split("/", -1))
+            if (part.isEmpty() || part.equals(".") || part.equals(".."))
+                return false;
+        return true;
     }
 
     private static void deleteTree(File file) {
