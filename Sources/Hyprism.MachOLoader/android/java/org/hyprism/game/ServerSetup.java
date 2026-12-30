@@ -324,14 +324,49 @@ final class ServerSetup {
         CONSTANT_SIZES[17] = 4; CONSTANT_SIZES[18] = 4; CONSTANT_SIZES[19] = 2; CONSTANT_SIZES[20] = 2;
     }
 
-    private static int u16(byte[] d, int pos) {
+    private static void requireRange(byte[] data, int pos, int length) throws IOException {
+        if (data == null || pos < 0 || length < 0 || pos > data.length - length)
+            throw new IOException("truncated class file");
+    }
+
+    private static int u16(byte[] d, int pos) throws IOException {
+        requireRange(d, pos, 2);
         return ((d[pos] & 0xff) << 8) | (d[pos + 1] & 0xff);
     }
 
+    /** Validates the class header and walks the complete constant pool before any rewrite. */
+    private static int constantPoolEnd(byte[] d) throws IOException {
+        requireRange(d, 0, 10);
+        if ((d[0] & 0xff) != 0xca || (d[1] & 0xff) != 0xfe
+                || (d[2] & 0xff) != 0xba || (d[3] & 0xff) != 0xbe)
+            throw new IOException("invalid class file header");
+        int count = u16(d, 8);
+        if (count < 1)
+            throw new IOException("invalid constant pool count");
+        int pos = 10;
+        for (int index = 1; index < count; ) {
+            requireRange(d, pos, 1);
+            int tag = d[pos] & 0xff;
+            int size = constantSize(d, pos);
+            requireRange(d, pos, size);
+            boolean wide = tag == 5 || tag == 6;
+            if (wide && index + 1 >= count)
+                throw new IOException("invalid wide constant pool entry");
+            pos += size;
+            index += wide ? 2 : 1;
+        }
+        return pos;
+    }
+
     private static int constantSize(byte[] d, int pos) throws IOException {
+        requireRange(d, pos, 1);
         int tag = d[pos] & 0xff;
-        if (tag == 1)
-            return 3 + u16(d, pos + 1);
+        if (tag == 1) {
+            int length = u16(d, pos + 1);
+            if (length > Integer.MAX_VALUE - 3)
+                throw new IOException("invalid UTF-8 constant length");
+            return 3 + length;
+        }
         if (tag >= CONSTANT_SIZES.length || CONSTANT_SIZES[tag] < 0)
             throw new IOException("unknown constant pool tag " + tag);
         return 1 + CONSTANT_SIZES[tag];
@@ -341,15 +376,19 @@ final class ServerSetup {
     static byte[] rewriteUtf8(byte[] d, String old, String now) throws IOException {
         byte[] oldBytes = old.getBytes(StandardCharsets.UTF_8);
         byte[] newBytes = now.getBytes(StandardCharsets.UTF_8);
+        if (newBytes.length > 0xffff)
+            throw new IOException("replacement UTF-8 constant is too long");
+        int count = u16(d, 8);
+        int poolEnd = constantPoolEnd(d);
         ByteArrayOutputStream out = new ByteArrayOutputStream(d.length + 16);
         out.write(d, 0, 10);
-        int count = u16(d, 8);
         int pos = 10, hits = 0, already = 0;
         for (int index = 1; index < count; ) {
             int tag = d[pos] & 0xff;
             int size = constantSize(d, pos);
             if (tag == 1) {
-                byte[] text = Arrays.copyOfRange(d, pos + 3, pos + size);
+                int length = u16(d, pos + 1);
+                byte[] text = Arrays.copyOfRange(d, pos + 3, pos + 3 + length);
                 if (Arrays.equals(text, oldBytes)) {
                     text = newBytes;
                     hits++;
@@ -366,16 +405,19 @@ final class ServerSetup {
             pos += size;
             index += (tag == 5 || tag == 6) ? 2 : 1;
         }
+        if (pos != poolEnd)
+            throw new IOException("invalid constant pool boundary");
         if (hits == 0 && already == 0)
-            throw new IOException("constant \"" + old + "\" not found");
+            throw new IOException("required architecture constant not found");
         out.write(d, pos, d.length - pos);
         return out.toByteArray();
     }
 
     /** Rewrites the one CONSTANT_Long equal to old; a class that already has new is left as is. */
     static byte[] rewriteLong(byte[] d, long old, long now) throws IOException {
-        byte[] out = d.clone();
         int count = u16(d, 8);
+        int poolEnd = constantPoolEnd(d);
+        byte[] out = d.clone();
         int pos = 10, hits = 0, already = 0;
         for (int index = 1; index < count; ) {
             int tag = d[pos] & 0xff;
@@ -392,9 +434,11 @@ final class ServerSetup {
             pos += size;
             index += (tag == 5 || tag == 6) ? 2 : 1;
         }
+        if (pos != poolEnd)
+            throw new IOException("invalid constant pool boundary");
         if (hits == 1 || (hits == 0 && already > 0))
             return out;
-        throw new IOException("long constant " + old + " found " + hits + " times");
+        throw new IOException("expected one matching long constant; found " + hits);
     }
 
     private static int count(byte[] data, byte[] pattern) {
