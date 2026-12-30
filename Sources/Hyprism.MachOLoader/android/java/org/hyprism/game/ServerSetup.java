@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,54 +111,83 @@ final class ServerSetup {
             return;
         progress.report("Instalando o Java do servidor…");
         long start = System.currentTimeMillis();
-        deleteTree(new File(files, "jdk"));
-        deleteTree(new File(files, "natives"));
-        deleteTree(new File(files, "jar-natives"));
+        File staging = new File(files, ".runtime-staging");
+        deleteTree(staging);
+        if (!staging.mkdirs())
+            throw new IOException("could not create runtime staging directory");
         int count = 0;
         int entries = 0;
         long totalBytes = 0;
         Set<String> seen = new HashSet<>();
-        String filesRoot = files.getCanonicalPath() + File.separator;
-        try (ZipInputStream zip = new ZipInputStream(context.getAssets().open("runtime.zip"))) {
-            byte[] buffer = new byte[1 << 16];
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                if (++entries > MAX_RUNTIME_ENTRIES)
-                    throw new IOException("runtime archive contains too many entries");
-                String name = entry.getName();
-                if (!isSafeRuntimeEntry(name) || !seen.add(name))
-                    throw new IOException("runtime archive contains an unsafe or duplicate entry");
-                if (entry.getSize() > MAX_RUNTIME_ENTRY_BYTES)
-                    throw new IOException("runtime archive entry exceeds size limit");
-                File out = new File(files, name);
-                if (!out.getCanonicalPath().startsWith(filesRoot))
-                    throw new IOException("runtime archive entry escapes app storage");
-                if (entry.isDirectory()) {
-                    if (!out.isDirectory() && !out.mkdirs())
-                        throw new IOException("could not create runtime directory");
-                    continue;
-                }
-                File parent = out.getParentFile();
-                if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
-                    throw new IOException("could not create runtime directory");
-                long entryBytes = 0;
-                try (OutputStream os = new FileOutputStream(out)) {
-                    for (int n; (n = zip.read(buffer)) > 0; ) {
-                        if (n > MAX_RUNTIME_ENTRY_BYTES - entryBytes || n > MAX_RUNTIME_TOTAL_BYTES - totalBytes)
-                            throw new IOException("runtime archive exceeds extraction size limit");
-                        os.write(buffer, 0, n);
-                        entryBytes += n;
-                        totalBytes += n;
+        String stagingRoot = staging.getCanonicalPath() + File.separator;
+        try {
+            try (ZipInputStream zip = new ZipInputStream(context.getAssets().open("runtime.zip"))) {
+                byte[] buffer = new byte[1 << 16];
+                for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                    if (++entries > MAX_RUNTIME_ENTRIES)
+                        throw new IOException("runtime archive contains too many entries");
+                    String name = entry.getName();
+                    if (!isSafeRuntimeEntry(name) || !seen.add(name))
+                        throw new IOException("runtime archive contains an unsafe or duplicate entry");
+                    if (entry.getSize() > MAX_RUNTIME_ENTRY_BYTES)
+                        throw new IOException("runtime archive entry exceeds size limit");
+                    File out = new File(staging, name);
+                    if (!out.getCanonicalPath().startsWith(stagingRoot))
+                        throw new IOException("runtime archive entry escapes staging storage");
+                    if (entry.isDirectory()) {
+                        if (!out.isDirectory() && !out.mkdirs())
+                            throw new IOException("could not create runtime directory");
+                        continue;
                     }
+                    File parent = out.getParentFile();
+                    if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+                        throw new IOException("could not create runtime directory");
+                    long entryBytes = 0;
+                    try (OutputStream os = new FileOutputStream(out)) {
+                        for (int n; (n = zip.read(buffer)) > 0; ) {
+                            if (n > MAX_RUNTIME_ENTRY_BYTES - entryBytes || n > MAX_RUNTIME_TOTAL_BYTES - totalBytes)
+                                throw new IOException("runtime archive exceeds extraction size limit");
+                            os.write(buffer, 0, n);
+                            entryBytes += n;
+                            totalBytes += n;
+                        }
+                    }
+                    if (name.startsWith("jdk/bin/") || name.equals("jdk/lib/jspawnhelper") || name.equals("jdk/lib/jexec"))
+                        out.setExecutable(true, true);
+                    if (++count % 200 == 0)
+                        progress.report("Instalando o Java do servidor… " + count + " arquivos");
                 }
-                if (name.startsWith("jdk/bin/") || name.equals("jdk/lib/jspawnhelper") || name.equals("jdk/lib/jexec"))
-                    out.setExecutable(true, true);
-                if (++count % 200 == 0)
-                    progress.report("Instalando o Java do servidor… " + count + " arquivos");
             }
+            if (!new File(staging, "jdk/bin/java").isFile())
+                throw new IOException("runtime archive is missing the Java executable");
+            replaceRuntimeDirectory(staging, "jdk");
+            replaceRuntimeDirectory(staging, "natives");
+            replaceRuntimeDirectory(staging, "jar-natives");
+            new File(home, "tmp").mkdirs();
+            writeText(stampFile, stamp);
+            Log.i(TAG, "runtime extracted: " + count + " files in " + (System.currentTimeMillis() - start) + " ms");
+        } finally {
+            deleteTree(staging);
         }
-        new File(home, "tmp").mkdirs();
-        writeText(stampFile, stamp);
-        Log.i(TAG, "runtime extracted: " + count + " files in " + (System.currentTimeMillis() - start) + " ms");
+    }
+
+    /** Replaces one runtime directory while retaining a rollback copy until the new one is in place. */
+    private void replaceRuntimeDirectory(File staging, String name) throws IOException {
+        File source = new File(staging, name);
+        if (!source.exists())
+            return;
+        File target = new File(files, name);
+        File backup = new File(files, "." + name + ".previous");
+        deleteTree(backup);
+        boolean hadTarget = target.exists();
+        if (hadTarget && !target.renameTo(backup))
+            throw new IOException("could not stage previous runtime directory");
+        if (!source.renameTo(target)) {
+            if (hadTarget)
+                backup.renameTo(target);
+            throw new IOException("could not activate extracted runtime directory");
+        }
+        deleteTree(backup);
     }
 
     /**
