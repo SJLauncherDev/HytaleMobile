@@ -1,0 +1,121 @@
+# Copyright (C) 2026 Hyprism Launcher
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Build Android ARM64 APK
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_QUALITY: 'preview'
+  ANDROID_API_LEVEL: '35'
+  ANDROID_NDK_VERSION: '27.2.12479018'
+
+jobs:
+  android-arm64:
+    name: Android ARM64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-quality: ${{ env.DOTNET_QUALITY }}
+
+      - name: Setup Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-${ANDROID_API_LEVEL}" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+
+      - name: Setup Rust for Android native libraries
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build git zip unzip curl python3 binutils
+          dotnet workload install android
+
+      - name: Build SDL, MobileGlues and OpenAL
+        working-directory: Sources/Hyprism.MachOLoader
+        run: ./deps.sh
+
+      - name: Build Android Mach-O loader
+        working-directory: Sources/Hyprism.MachOLoader
+        run: ./build.sh
+
+      - name: Build Android world-server native libraries
+        working-directory: Sources/Hyprism.MachOLoader/server
+        run: ./build-natives.sh
+
+      - name: Assemble Android JDK runtime
+        working-directory: Sources/Hyprism.MachOLoader/server
+        run: ./fetch-jdk.sh "$JAVA_HOME"
+
+      - name: Assemble Android ARM64 game bundle
+        working-directory: Sources/Hyprism.MachOLoader/android
+        run: ./build-bundle.sh
+
+      - name: Restore and publish Android APK
+        run: |
+          dotnet restore Sources/Hyprism.Android/Hyprism.Android.csproj -p:TargetFramework=net10.0-android
+          dotnet publish Sources/Hyprism.Android/Hyprism.Android.csproj \
+            --configuration Debug \
+            --framework net10.0-android \
+            --runtime android-arm64 \
+            --no-restore \
+            -p:AndroidPackageFormat=apk \
+            -p:AndroidEnableProfiledAot=false \
+            -p:RunAOTCompilation=false
+
+      - name: Verify APK and write checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find Sources/Hyprism.Android/bin/Debug/net10.0-android -type f -name '*.apk' -not -name '*-Signed.apk' | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::No Android APK was produced."
+            exit 1
+          fi
+          mkdir -p dist
+          for apk in "${apks[@]}"; do
+            cp "$apk" dist/HytaleMobile-Android-ARM64.apk
+          done
+          test -s dist/HytaleMobile-Android-ARM64.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/HytaleMobile-Android-ARM64.apk | grep -E "package:|sdkVersion:|targetSdkVersion:"
+          sha256sum dist/HytaleMobile-Android-ARM64.apk > dist/SHA256SUMS.txt
+
+      - name: Upload Android ARM64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hytalemobile-android-arm64-apk
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
