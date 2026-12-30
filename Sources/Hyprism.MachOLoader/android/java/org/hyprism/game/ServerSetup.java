@@ -433,7 +433,8 @@ final class ServerSetup {
 
     private void writeDefaults() throws IOException {
         String h = home.getPath();
-        File env = new File(external, "env.txt");
+        File configDirectory = external != null ? external : files;
+        File env = new File(configDirectory, "env.txt");
         if (!env.exists()) {
             writeText(env, "MACHO_SOFT_TRAPS=1\n"
                 + "LD_LIBRARY_PATH=" + h + "/files/jdk/lib:" + h + "/files/jdk/lib/server\n"
@@ -442,7 +443,7 @@ final class ServerSetup {
                 + " -DZstdNativePath=" + h + "/files/natives/libzstd-jni.so\n");
             Log.i(TAG, "wrote " + env);
         }
-        File args = new File(external, "args.txt");
+        File args = new File(configDirectory, "args.txt");
         if (!args.exists()) {
             writeText(args, "--java-exec\n" + h + "/files/java\n");
             Log.i(TAG, "wrote " + args);
@@ -473,9 +474,25 @@ final class ServerSetup {
         }
     }
 
+    /** Writes configuration and stamps through a sibling temp file, so a crash cannot leave a partial file. */
     private static void writeText(File file, String text) throws IOException {
-        file.getParentFile().mkdirs();
-        Files.write(file.toPath(), (text.endsWith("\n") ? text : text + "\n").getBytes(StandardCharsets.UTF_8));
+        File parent = file.getAbsoluteFile().getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+            throw new IOException("could not create configuration directory");
+        File temporary = File.createTempFile("." + file.getName() + ".", ".tmp", parent);
+        try {
+            byte[] bytes = (text.endsWith("\n") ? text : text + "\n").getBytes(StandardCharsets.UTF_8);
+            Files.write(temporary.toPath(), bytes);
+            try {
+                Files.move(temporary.toPath(), file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            if (temporary.exists())
+                temporary.delete();
+        }
     }
 
     private static boolean isSafeRuntimeEntry(String name) {
