@@ -37,11 +37,6 @@ SPDX-License-Identifier: GPL-3.0-only
     <!-- The game half, from Hyprism.MachOLoader/android/build-bundle.sh -->
     <GameBundle>../Hyprism.MachOLoader/out/bundle/</GameBundle>
     <!-- Signed like the game host APK was, so this installs over it and keeps the game files -->
-    <AndroidKeyStore>true</AndroidKeyStore>
-    <AndroidSigningKeyStore>$(HOME)/.android/debug.keystore</AndroidSigningKeyStore>
-    <AndroidSigningKeyAlias>androiddebugkey</AndroidSigningKeyAlias>
-    <AndroidSigningKeyPass>android</AndroidSigningKeyPass>
-    <AndroidSigningStorePass>android</AndroidSigningStorePass>
   </PropertyGroup>
 
   <ItemGroup>
