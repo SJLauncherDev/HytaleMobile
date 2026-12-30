@@ -223,15 +223,24 @@ final class ServerSetup {
             return;
         progress.report("Adaptando o servidor do jogo para Android…");
         long start = System.currentTimeMillis();
-        patched.getParentFile().mkdirs();
+        if (!patched.getParentFile().isDirectory() && !patched.getParentFile().mkdirs())
+            throw new IOException("could not create server directory");
         File tmp = new File(patched.getPath() + ".tmp");
-        patchJar(original, tmp,
-            Files.readAllBytes(new File(files, "jar-natives/libzstd.so").toPath()),
-            Files.readAllBytes(new File(files, "jar-natives/libquiche.so").toPath()));
-        if (!tmp.renameTo(patched))
-            throw new IOException("could not write " + patched);
-        writeText(stampFile, stamp);
-        Log.i(TAG, "server jar patched in " + (System.currentTimeMillis() - start) + " ms");
+        try {
+            patchJar(original, tmp,
+                Files.readAllBytes(new File(files, "jar-natives/libzstd.so").toPath()),
+                Files.readAllBytes(new File(files, "jar-natives/libquiche.so").toPath()));
+            try {
+                Files.move(tmp.toPath(), patched.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp.toPath(), patched.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            writeText(stampFile, stamp);
+            Log.i(TAG, "server jar patched in " + (System.currentTimeMillis() - start) + " ms");
+        } finally {
+            if (tmp.exists())
+                tmp.delete();
+        }
     }
 
     private static final String ZSTD_CLASS = "com/hypixel/hytale/protocol/io/ZstdNative.class";
