@@ -134,6 +134,17 @@ jobs:
           }
           EOF
 
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd final-assets
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -print0 |
+            sort -z |
+            xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          echo "=== SHA-256 checksums ==="
+          cat SHA256SUMS
+
       - name: Detect missing builds
         id: build_status
         run: |
