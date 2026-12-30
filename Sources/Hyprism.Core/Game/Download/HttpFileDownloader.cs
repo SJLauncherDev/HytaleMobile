@@ -88,10 +88,15 @@ public class HttpFileDownloader : IFileDownloader
                     canResume = false;
                     existingLength = 0;
                 }
+                else if (canResume && response.Content.Headers.ContentRange?.From != existingLength)
+                {
+                    // Never append a partial response that starts at an unexpected offset.
+                    try { if (File.Exists(destinationPath)) File.Delete(destinationPath); } catch { }
+                    throw new IOException("Server returned an invalid byte range for a resumed download.");
+                }
                 else if (!response.IsSuccessStatusCode)
                 {
-                    var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                    Logger.Error("Download", $"Download failed from {url}: HTTP {(int)response.StatusCode} {response.StatusCode}. Response: {errorBody[..Math.Min(500, errorBody.Length)]}");
+                    Logger.Error("Download", $"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}. URL and response body omitted.");
                     throw new HttpRequestException(
                         $"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}",
                         null,
@@ -144,12 +149,12 @@ public class HttpFileDownloader : IFileDownloader
             catch (Exception ex) when (attempt < MaxDownloadAttempts && IsRetryableDownloadException(ex))
             {
                 var delayMs = 800 * attempt;
-                Logger.Warning("Download", $"Transient download error on attempt {attempt}/{MaxDownloadAttempts}: {ex.Message}. Retrying in {delayMs}ms...");
+                Logger.Warning("Download", $"Transient download error ({ex.GetType().Name}) on attempt {attempt}/{MaxDownloadAttempts}. Retrying in {delayMs}ms...");
                 await Task.Delay(delayMs, cancellationToken);
             }
             catch (Exception ex)
             {
-                Logger.Error("Download", $"Download error on attempt {attempt}/{MaxDownloadAttempts}: {ex.Message}");
+                Logger.Error("Download", $"Download error ({ex.GetType().Name}) on attempt {attempt}/{MaxDownloadAttempts}. URL, headers and response content omitted.");
                 throw;
             }
         }
@@ -214,7 +219,7 @@ public class HttpFileDownloader : IFileDownloader
         }
         catch (Exception ex)
         {
-            Logger.Warning("Download", $"GetFileSizeAsync failed for {url}: {ex.Message}");
+            Logger.Warning("Download", $"GetFileSizeAsync failed ({ex.GetType().Name}); URL and request details omitted.");
             return -1;
         }
     }
@@ -243,7 +248,7 @@ public class HttpFileDownloader : IFileDownloader
         }
         catch (Exception ex)
         {
-            Logger.Warning("Download", $"FileExistsAsync failed for {url}: {ex.Message}");
+            Logger.Warning("Download", $"FileExistsAsync failed ({ex.GetType().Name}); URL and request details omitted.");
             return false;
         }
     }
