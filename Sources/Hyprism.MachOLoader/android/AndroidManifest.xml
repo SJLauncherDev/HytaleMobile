@@ -16,6 +16,8 @@ SPDX-License-Identifier: GPL-3.0-only
 
   <application android:label="Hytale (Hyprism)"
       android:appCategory="game"
+      android:allowBackup="false"
+      android:usesCleartextTraffic="false"
       android:hardwareAccelerated="true"
       android:extractNativeLibs="true"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
