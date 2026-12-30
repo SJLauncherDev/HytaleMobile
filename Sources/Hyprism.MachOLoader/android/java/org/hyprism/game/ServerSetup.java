@@ -139,11 +139,13 @@ final class ServerSetup {
                 File parent = out.getParentFile();
                 if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
                     throw new IOException("could not create runtime directory");
+                long entryBytes = 0;
                 try (OutputStream os = new FileOutputStream(out)) {
                     for (int n; (n = zip.read(buffer)) > 0; ) {
-                        if (n > MAX_RUNTIME_ENTRY_BYTES - totalBytes || totalBytes + n > MAX_RUNTIME_TOTAL_BYTES)
+                        if (n > MAX_RUNTIME_ENTRY_BYTES - entryBytes || n > MAX_RUNTIME_TOTAL_BYTES - totalBytes)
                             throw new IOException("runtime archive exceeds extraction size limit");
                         os.write(buffer, 0, n);
+                        entryBytes += n;
                         totalBytes += n;
                     }
                 }
