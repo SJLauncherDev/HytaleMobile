@@ -17,10 +17,10 @@ rm -rf build/termux/root && mkdir -p build/termux/root
 for p in openjdk-25 libandroid-shmem libandroid-spawn zlib; do
     f=$(awk -v p="$p" '$1=="Package:"{cur=$2} $1=="Filename:" && cur==p{print $2; exit}' build/termux/Packages)
     curl -fsS "$repo/$f" -o "build/termux/$p.deb"
-    t=$(mktemp -d)
-    (cd "$t" && bsdtar -xf "$OLDPWD/build/termux/$p.deb" 2>/dev/null || (cd "$t" && ar x "$OLDPWD/build/termux/$p.deb"))
-    tar -xf "$t"/data.tar.* -C build/termux/root
-    rm -rf "$t"
+    deb="$PWD/build/termux/$p.deb"
+    # dpkg-deb handles the ar container and the compressed data.tar member
+    # without relying on OLDPWD, which is not guaranteed in non-interactive shells.
+    dpkg-deb -x "$deb" build/termux/root
 done
 prefix=build/termux/root/data/data/com.termux/files/usr
 rm -rf out/jdk
