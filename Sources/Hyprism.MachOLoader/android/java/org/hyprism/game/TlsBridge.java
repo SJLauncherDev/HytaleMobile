@@ -51,6 +51,8 @@ final class TlsBridge {
     static final int EXPIRED = 2;
 
     private static final ByteBuffer EMPTY = ByteBuffer.allocate(0);
+    // TLS records are small; cap buffered peer input to avoid unbounded native/JNI memory growth.
+    private static final int MAX_BUFFERED_NETWORK_BYTES = 1 << 20;
     private static SSLContext sContext;
 
     private final SSLEngine engine;
@@ -90,7 +92,8 @@ final class TlsBridge {
 
     /** Feeds received bytes and advances the handshake as far as they allow. */
     int handshake(byte[] input) {
-        feed(input);
+        if (!feed(input))
+            return fail("TLS input buffer limit exceeded");
         try {
             for (;;) {
                 switch (engine.getHandshakeStatus()) {
@@ -121,7 +124,10 @@ final class TlsBridge {
 
     /** Feeds received bytes and returns up to max decrypted bytes, or null on error. */
     byte[] read(byte[] input, int max) {
-        feed(input);
+        if (max < 0 || max > MAX_BUFFERED_NETWORK_BYTES || !feed(input)) {
+            fail("TLS input or read limit exceeded");
+            return null;
+        }
         try {
             while (netIn.position() > 0 && !closed) {
                 SSLEngineResult result = unwrap();
@@ -281,16 +287,24 @@ final class TlsBridge {
         return FAILED;
     }
 
-    private void feed(byte[] input) {
+    private boolean feed(byte[] input) {
         if (input == null || input.length == 0)
-            return;
+            return true;
+        if (input.length > MAX_BUFFERED_NETWORK_BYTES
+                || netIn.position() > MAX_BUFFERED_NETWORK_BYTES - input.length)
+            return false;
         if (netIn.remaining() < input.length) {
-            ByteBuffer bigger = ByteBuffer.allocate(Math.max(netIn.capacity() * 2, netIn.position() + input.length));
+            int required = netIn.position() + input.length;
+            int capacity = netIn.capacity();
+            while (capacity < required)
+                capacity = Math.min(MAX_BUFFERED_NETWORK_BYTES, capacity * 2);
+            ByteBuffer bigger = ByteBuffer.allocate(capacity);
             netIn.flip();
             bigger.put(netIn);
             netIn = bigger;
         }
         netIn.put(input);
+        return true;
     }
 
     private void runTasks() {
