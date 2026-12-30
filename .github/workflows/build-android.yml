@@ -108,6 +108,22 @@ jobs:
         working-directory: Sources/Hyprism.MachOLoader/server
         run: ./fetch-jdk.sh "$JAVA_HOME"
 
+      - name: Create temporary CI debug signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -noprompt \\
+              -keystore "$HOME/.android/debug.keystore" \\
+              -storepass android \\
+              -keypass android \\
+              -alias androiddebugkey \\
+              -keyalg RSA -keysize 2048 -validity 10000 \\
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          test -s "$HOME/.android/debug.keystore"
+
       - name: Assemble Android ARM64 game bundle
         working-directory: Sources/Hyprism.MachOLoader/android
         run: ./build-bundle.sh
