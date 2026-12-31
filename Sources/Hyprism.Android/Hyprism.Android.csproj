@@ -106,7 +106,7 @@ SPDX-License-Identifier: GPL-3.0-only
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Hyprism.Core/Hyprism.Core.csproj" />
+    <ProjectReference Include="../Hyprism.Core/Hyprism.Core.csproj" GlobalPropertiesToRemove="TargetFramework" />
   </ItemGroup>
 
 </Project>
